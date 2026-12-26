@@ -15,11 +15,6 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 1e5 });
 
-/* ------------------------------------------------------------------ sanitising */
-
-// Same pipeline as the reference blankify(), minus HTML escaping. This client escapes
-// chat text, names, tags and polls itself (markup()/sanitize()), so escaping here as
-// well would show "&#39;" to users. Use esc() for the few fields it inserts raw.
 function clean(input, maxLength = config.limits.message) {
 	if (typeof input !== 'string') return '';
 	return input
@@ -35,12 +30,9 @@ const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>
 const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const newId = (bytes = 8) => crypto.randomBytes(bytes).toString('hex');
 
-/* ------------------------------------------------------------------ IPs, proxies, limits */
-
 function getIp(headers, address) {
 	let ip = address || '127.0.0.1';
 	const forwarded = headers['x-forwarded-for'];
-	// The last entry is the one our own proxy appended; earlier ones are client-controlled.
 	if (config.trustProxy && forwarded) ip = String(forwarded).split(',').pop().trim();
 	return ip.replace(/^::ffff:/, '');
 }
@@ -71,16 +63,14 @@ setInterval(() => {
 	for (const [key, w] of windows) if (now > w.reset) windows.delete(key);
 }, 60000).unref();
 
-const loginWatch = new Map(); // ip -> { instances, last }
-
-/* ------------------------------------------------------------------ bans */
+const loginWatch = new Map();
 
 const bansFile = path.join(__dirname, 'data', 'bans.json');
-let bans = new Map(); // ip -> { reason, end (ms epoch) | null, key }
+let bans = new Map();
 try {
 	bans = new Map(Object.entries(JSON.parse(fs.readFileSync(bansFile, 'utf-8'))));
 } catch (e) {
-	if (e.code !== 'ENOENT') throw e; // never silently discard a damaged ban list
+	if (e.code !== 'ENOENT') throw e;
 }
 function saveBans() {
 	fs.mkdirSync(path.dirname(bansFile), { recursive: true });
@@ -97,13 +87,11 @@ function activeBan(ip) {
 	return ban || null;
 }
 
-/* ------------------------------------------------------------------ rooms, users */
-
-const rooms = new Map();   // Map, not {}, so a room called "__proto__" is just a room
-const users = new Map();   // user id -> user (logged in only)
-const history = new Map(); // msgid -> { userId, ip, room }
-const shushed = new Set(); // IPs, so rejoining does not lift a shush
-const unlocks = new Map(); // ip -> Set of vault hats
+const rooms = new Map();
+const users = new Map();
+const history = new Map();
+const shushed = new Set();
+const unlocks = new Map();
 
 function createRoom(id, owner) {
 	const room = { id, owner, isPublic: id === 'default', members: new Map(), polls: new Map(), msgids: [] };
@@ -141,8 +129,6 @@ function removeUser(u) {
 	}
 }
 
-/* ------------------------------------------------------------------ moderation helpers */
-
 function kickUser(target, reason) {
 	removeUser(target);
 	target.socket.emit('kick', { reason: esc(reason) });
@@ -161,8 +147,7 @@ function banIp(ip, minutes, reason) {
 	}
 }
 
-// Admin-supplied regexes run under a hard timeout so a bad pattern cannot freeze the server.
-const filters = new Map(); // id -> { pattern, regex, minutes, expires }
+const filters = new Map();
 const regexContext = vm.createContext(Object.create(null));
 const regexScript = new vm.Script('r.test(s)');
 function safeTest(regex, text) {
@@ -171,7 +156,6 @@ function safeTest(regex, text) {
 	return regexScript.runInContext(regexContext, { timeout: 25 });
 }
 
-// Returns true (and acts) if a non-staff user trips a live flood filter.
 function tripsFilter(u, text) {
 	if (u.level >= 3) return false;
 	for (const [id, f] of filters) {
@@ -189,9 +173,6 @@ function tripsFilter(u, text) {
 	return false;
 }
 
-/* ------------------------------------------------------------------ chat queue */
-
-// Reference behaviour (each pending action waits another rateLimit ms), with a queue cap.
 function queue(u, fn) {
 	if (u.pending >= config.maxPending) return;
 	u.pending++;
@@ -213,7 +194,6 @@ function remember(u, text) {
 	return msgid;
 }
 
-// For anything that makes a bonzi speak or post. Honors shush and flood filters.
 function speak(u, text, fn) {
 	if (shushed.has(u.ip) || tripsFilter(u, text)) return;
 	queue(u, () => { if (!shushed.has(u.ip)) fn(); });
@@ -223,7 +203,6 @@ function parseMedia(raw) {
 	if (raw.length > config.limits.url) return null;
 	let url;
 	try { url = new URL(raw); } catch { return null; }
-	// Compare the parsed hostname: a startsWith() check also accepts files.catbox.moe.evil.com
 	if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
 	if (!config.mediaHosts.includes(url.hostname)) return null;
 	const file = url.pathname.toLowerCase();
@@ -248,12 +227,9 @@ function createPoll(u, rawTitle, rawOptions) {
 	});
 }
 
-/* ------------------------------------------------------------------ commands */
-
 const commands = new Map();
 const command = (name, level, fn) => commands.set(name, { level, fn });
 
-// Staff can only act on people ranked below them.
 function targetOf(u, id) {
 	const target = users.get(id);
 	if (!target) return null;
@@ -263,7 +239,6 @@ function targetOf(u, id) {
 	}
 	return target;
 }
-// "<id> <rest of line>"
 const splitTarget = (args) => {
 	const i = args.indexOf(' ');
 	return i < 0 ? [args, ''] : [args.slice(0, i), args.slice(i + 1)];
@@ -317,7 +292,6 @@ const voiceSetting = (key, min, max) => (u, args) => {
 command('speed', 1, voiceSetting('speed', 125, 275));
 command('pitch', 1, voiceSetting('pitch', 15, 125));
 
-// Canned animations: the client owns the scripts, the server only picks a shared seed.
 const animation = (event, data = () => ({})) => (u, args) => {
 	speak(u, args, () => toRoom(u, event, { guid: u.id, ...data(args) }));
 };
@@ -338,7 +312,6 @@ for (const name of ['rickroll', 'french']) {
 
 command('poll', 1, (u, args) => createPoll(u, args, ['Yes', 'No']));
 command('advpoll', 1, (u, args) => {
-	// The client backslash-escapes ";" and "\" inside each field.
 	const fields = [''];
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === '\\' && i + 1 < args.length) fields[fields.length - 1] += args[++i];
@@ -389,7 +362,7 @@ command('nameedit', 3, (u, args) => {
 	const [id, rest] = splitTarget(args);
 	const target = targetOf(u, id);
 	const name = clean(rest, config.rooms.nameLength);
-	if (!target || !name || name === 'null') return; // "null" = cancelled prompt()
+	if (!target || !name || name === 'null') return;
 	target.name = name;
 	update(target);
 });
@@ -470,8 +443,6 @@ command('announce', 3, (u, args) => {
 const selfQueued = new Set(['img', 'image', 'video', 'joke', 'fact', 'backflip', 'triggered', 'linux', 'pawn',
 	'asshole', 'owo', 'rickroll', 'french', 'poll', 'advpoll']);
 
-/* ------------------------------------------------------------------ admin panel */
-
 function sendAdminData(u) {
 	for (const [id, f] of filters) if (f.expires <= Date.now()) filters.delete(id);
 	for (const ip of [...bans.keys()]) activeBan(ip);
@@ -501,17 +472,14 @@ function regexBan(u, data) {
 	if (apply !== true) return;
 	filters.set(newId(), { pattern, regex, minutes, expires: Date.now() + 15 * 60000 });
 	for (const t of matches) {
-		if (users.get(t.id) !== t) continue; // already removed with a shared IP
+		if (users.get(t.id) !== t) continue;
 		if (minutes > 0) banIp(t.ip, minutes, 'Flood filter');
 		else kickUser(t, 'Flood filter');
 	}
 	sendAdminData(u);
 }
 
-/* ------------------------------------------------------------------ HTTP */
-
 app.use(cors());
-// Cross-origin isolation: lipspeak.wasm (TTS) needs SharedArrayBuffer.
 app.use((req, res, next) => {
 	res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
 	res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
@@ -530,8 +498,6 @@ app.post('/vault', express.json({ limit: '1kb' }), (req, res) => {
 	unlocks.get(ip).add(hat);
 	reply(`You unlocked "${hat}"!`, hat);
 });
-
-/* ------------------------------------------------------------------ sockets */
 
 function join(socket, { name, roomId }) {
 	const ip = socket.data.ip;
@@ -572,11 +538,9 @@ io.on('connection', (socket) => {
 		return socket.disconnect(true);
 	}
 
-	// One malformed packet must never take the process down.
 	const on = (event, fn) => socket.on(event, (data) => {
 		try { fn(data); } catch (e) { console.error(event, e); }
 	});
-	// Events that require a logged-in user of at least `level`.
 	const onUser = (event, fn, level = 1) => on(event, (data) => {
 		const u = socket.data.user;
 		if (u && users.get(u.id) === u && u.level >= level) fn(u, data);
@@ -599,7 +563,7 @@ io.on('connection', (socket) => {
 
 	on('pow_solution', (data) => {
 		const attempt = pow;
-		pow = null; // single use
+		pow = null;
 		if (!attempt || socket.data.user || !isPlainObject(data)) return;
 		if (typeof data.nonce !== 'number' && typeof data.nonce !== 'string') return;
 		if (Date.now() > attempt.expires) return socket.emit('loginFail', { reason: 'Challenge expired, try again.' });
@@ -638,7 +602,6 @@ io.on('connection', (socket) => {
 		const cmd = commands.get(data.command.toLowerCase());
 		if (!cmd || u.level < cmd.level || data.args.length > config.limits.message) return;
 		const args = clean(data.args);
-		// Moderation runs at once; speaking commands queue themselves in speak().
 		if (cmd.level >= 3 || selfQueued.has(data.command.toLowerCase())) cmd.fn(u, args);
 		else queue(u, () => cmd.fn(u, args));
 	});
