@@ -52,7 +52,6 @@ function clamp(min, x, max) {
 function s4() {
 	return floor((1 + random()) * 0x10000).toString(16).substring(1);
 }
-// F*ck safari
 if (/iP(ad|hone|od)/.test(navigator.userAgent)) {
 	let timeout;
 	document.addEventListener("touchstart", (e) => {
@@ -98,7 +97,7 @@ let rules = {
 	"--": "s",
 	"__": "u",
 	"``": "code",
-	"^^": "gay-big", // these are fine
+	"^^": "gay-big", 
 	"$r$": "gay-rainbow",
 	"||": "gay-spoiler",
 	"%%": "marquee",
@@ -301,8 +300,6 @@ function time() {
 }
 
 function bonzilog(id, name, html, color, text, single, msgid) {
-	// hacky
-	// remind me to rewrite this as this is the biggest peice of dogshit
 	let icon = "";
 	let scrolled = chat_log_content.scrollHeight - chat_log_content.clientHeight - chat_log_content.scrollTop <= 20;
 	if (color) {
@@ -805,7 +802,6 @@ class Bonzi {
 			say = "[[_^_fr]] " + say;
 		}
 
-		// text = linkify(text);
 		let quoteHTML = "";
 		if (quote) {
 			quoteHTML = `
@@ -828,7 +824,6 @@ class Bonzi {
 		}
 		this.bubbleCont.innerHTML = html;
 
-		// here marks the point where i fucking give up
 		bonzilog(this.id, this.userPublic.name, html, this.color, text, quoteHTML !== "", msgid);
 
 		if (!say.startsWith("-")) {
@@ -1107,7 +1102,7 @@ class Bonzi {
 		explosion.style.left = this.x + "px";
 		explosion.style.top = this.y + "px";
 		document.body.appendChild(explosion);
-		this.element.style.zIndex = "999999"; // show above chat log
+		this.element.style.zIndex = "999999"; 
 		let sfx = new Audio("./explosion.mp3");
 		sfx.play();
 		let rot = 0;
@@ -1279,7 +1274,6 @@ login_go.onclick = login;
 socket.on("pow_challenge", ({ challenge, difficulty }) => {
 	let prefix = "0".repeat(difficulty);
 	let nonce = 0;
-	// work in slices so the page stays responsive
 	(function step() {
 		for (let end = nonce + 2000; nonce < end; nonce++) {
 			if (sha256(`${challenge}:${nonce}`).startsWith(prefix)) {
@@ -1407,7 +1401,6 @@ socket.on("room", (data) => {
 			unlocks.push(unlock);
 		}
 	}
-	// "room" only arrives once the PoW and login have succeeded
 	let godword = getGodword();
 	if (godword) cmd(`godmode ${godword}`);
 });
@@ -1541,7 +1534,6 @@ socket.on("delete", (data) => {
 	}
 });
 
-// /pgodmode <godword> remembers the godword and replays it after every login
 function setGodword(word) {
 	let maxAge = word ? 60 * 60 * 24 * 365 : 0;
 	let secure = location.protocol === "https:" ? "; Secure" : "";
@@ -1876,10 +1868,6 @@ const settings = {
 					placeholder: "Enter custom CSS",
 					onChange: (value) => applyCustomCSS(value),
 				},
-				/*{
-					type: "html",
-					html: "<a href=\"https://bonzi.gay/extra/css_tutorial.html\">CSS tutorial</a>"
-				},*/
 			],
 		},
 	},
@@ -2580,7 +2568,7 @@ function resetRainbow(el) {
 	}
 }
 
-const rainbowSelector = "gay-rainbow,gay-spoiler,code"; // can have anims
+const rainbowSelector = "gay-rainbow,gay-spoiler,code"; 
 
 const observer = new MutationObserver(mutations => {
 	for (let mutation of mutations) {

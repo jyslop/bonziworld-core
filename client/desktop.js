@@ -1,8 +1,5 @@
-// Core Build 9003: desktop icons and their Dialog applets, role icons, tray clock.
-
 const ROLE_NAMES = { 1: "User", 2: "Blessed", 3: "Moderator", 4: "Admin" };
 
-// Exactly one icon: muted wins over the staff hammer.
 function roleIcon(user, locallyMuted) {
 	if (locallyMuted || user.muted) {
 		let img = document.createElement("img");
@@ -24,7 +21,6 @@ function el(tag, props = {}, ...children) {
 const button = (label, onclick) => el("button", { type: "button", className: "xp-button", textContent: label, onclick });
 const row = (label, ...controls) => el("div", { className: "panel_row" }, el("span", { className: "grow", textContent: label }), ...controls);
 
-// placeholder box until the real icon files are added
 for (let img of document.querySelectorAll(".desktop_icon_img img")) {
 	let missing = () => { img.parentElement.classList.add("missing"); img.hidden = true; };
 	img.onerror = missing;
@@ -37,7 +33,6 @@ function tick() {
 }
 tick();
 
-// one window per applet; clicking the icon again focuses it
 const openApplets = {};
 function applet(key, opt, onclose = () => {}) {
 	if (openApplets[key]) {
@@ -55,7 +50,6 @@ function applet(key, opt, onclose = () => {}) {
 	return (openApplets[key] = dialog);
 }
 
-/* ---- Message Log ---- */
 icon_log.onclick = () => {
 	let content = chat_log_content;
 	let dialog = applet("log", { title: "Message Log", class: "message_log", width: 380, height: 420, x: 12, y: 70 },
@@ -65,14 +59,6 @@ icon_log.onclick = () => {
 	content.scrollTop = content.scrollHeight;
 };
 
-/* ---- My Stuff ---- */
-icon_stuff.onclick = () => {
-	new Dialog({title:'My Stuff',width:400,height:300,x:100,y:100,html:`
-	
-	`});
-};
-
-/* ---- Debug ---- */
 icon_debug.onclick = () => {
 	let dialog = applet("debug", { title: "Debug", width: 330, height: 320, x: 180, y: 110 }, () => clearInterval(timer));
 	if (!dialog) return;
@@ -96,7 +82,6 @@ icon_debug.onclick = () => {
 		)));
 };
 
-/* ---- Admin Panel ---- */
 let adminData = { bans: [], filters: [] };
 let adminView = null;
 
@@ -205,7 +190,6 @@ icon_admin.onclick = () => {
 	users();
 };
 
-/* ---- small SHA-256 for the login proof of work (works on plain http too) ---- */
 const sha256 = (() => {
 	const K = [], H = [];
 	for (let n = 2; K.length < 64; n++) {
@@ -241,3 +225,219 @@ const sha256 = (() => {
 		return h.map((v) => (v >>> 0).toString(16).padStart(8, "0")).join("");
 	};
 })();
+
+const FS_CAP = 3500 * 1024;
+const BAD_NAME = /[\\/:*?"<>|]/;
+const SYSTEM_FILES = { "custom.css": "customCSS", "startup.js": "startupJS" };
+const safeMode = new URLSearchParams(location.search).has("safe");
+
+const userFiles = () => new Map(JSON.parse(localStorage.myStuff || "[]"));
+const fileNames = () => [...Object.keys(SYSTEM_FILES), ...userFiles().keys()];
+const readFile = (name) => Object.hasOwn(SYSTEM_FILES, name) ? localStorage[SYSTEM_FILES[name]] || "" : userFiles().get(name) ?? "";
+const sizeOf = (text) => new Blob([text]).size;
+const usedBytes = () => fileNames().reduce((sum, name) => sum + sizeOf(name) + sizeOf(readFile(name)), 0);
+const announceChange = () => document.dispatchEvent(new Event("vfs"));
+
+function writeFile(name, text) {
+	let extra = fileNames().includes(name) ? sizeOf(text) - sizeOf(readFile(name)) : sizeOf(name) + sizeOf(text);
+	if (extra > 0 && usedBytes() + extra > FS_CAP) return alert("My Stuff is full (3,500 KB). Delete a file or save to your computer."), false;
+	try {
+		if (Object.hasOwn(SYSTEM_FILES, name)) localStorage[SYSTEM_FILES[name]] = text;
+		else localStorage.myStuff = JSON.stringify([...userFiles().set(name, text)]);
+	} catch {
+		return alert("Your browser's storage is full."), false;
+	}
+	if (name === "custom.css") applyCustomCSS(text);
+	announceChange();
+	return true;
+}
+
+function deleteFile(name) {
+	if (Object.hasOwn(SYSTEM_FILES, name) || !confirm(`Delete ${name}?`)) return;
+	let files = userFiles();
+	files.delete(name);
+	localStorage.myStuff = JSON.stringify([...files]);
+	announceChange();
+}
+
+function askName(suggestion) {
+	let name = prompt("File name:", suggestion)?.trim();
+	if (!name) return null;
+	if (BAD_NAME.test(name) || name.length > 80) return alert("Use up to 80 characters, without \\ / : * ? \" < > |"), null;
+	if (fileNames().includes(name) && !confirm(`Replace ${name}?`)) return null;
+	return name;
+}
+
+function download(name, text) {
+	let link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function upload(done) {
+	let input = el("input", { type: "file" });
+	input.onchange = async () => {
+		let file = input.files[0];
+		if (file.size > FS_CAP) return alert("That file is larger than 3,500 KB.");
+		done(file.name, await file.text());
+	};
+	input.click();
+}
+
+function importFile() {
+	upload((original, text) => {
+		let name = askName(original);
+		if (name) writeFile(name, text);
+	});
+}
+
+function menuBar(menus) {
+	let bar = el("div", { className: "xp_menubar" });
+	for (let [title, items] of Object.entries(menus)) {
+		let menu = el("details", { name: "xp_menu" }, el("summary", { textContent: title }));
+		menu.append(el("div", {}, ...items.map(([label, action]) =>
+			el("button", { type: "button", textContent: label, onclick: () => { menu.open = false; action(); } }))));
+		menu.onfocusout = (e) => { if (!menu.contains(e.relatedTarget)) menu.open = false; };
+		bar.append(menu);
+	}
+	return bar;
+}
+
+function openNotepad(name = null) {
+	let existing = name && [...document.querySelectorAll(".notepad")].find((node) => node.dataset.file === name);
+	if (existing) return existing.onpointerdown();
+	let offset = document.querySelectorAll(".notepad").length * 24;
+	let dialog = new Dialog({ title: "Notepad", class: "notepad", width: Math.min(520, innerWidth - 8), height: Math.min(380, innerHeight - 40), x: Math.min(90 + offset, Math.max(0, innerWidth - 528)), y: 50 + offset });
+	let area = el("textarea", { spellcheck: false, wrap: "off", value: name ? readFile(name) : "" });
+	let status = el("div", { className: "xp_status" });
+	let saved = area.value;
+	let retitle = () => {
+		dialog.element.dataset.file = name ?? "";
+		dialog.headerElement.firstChild.textContent = `${name ?? "Untitled"} - Notepad`;
+	};
+	let discard = () => area.value === saved || confirm("Discard unsaved changes?");
+	let save = (target = name) => {
+		target ??= askName("Untitled.txt");
+		if (!target || !writeFile(target, area.value)) return;
+		name = target;
+		saved = area.value;
+		retitle();
+		status.textContent = `Saved to My Stuff.${name === "startup.js" ? " Runs next time the page loads." : ""}`;
+	};
+	let saveAs = () => { let target = askName(name ?? "Untitled.txt"); if (target) save(target); };
+	let run = () => {
+		try {
+			status.textContent = `Ran. Result: ${String((0, eval)(area.value))}`.slice(0, 200);
+		} catch (err) {
+			status.textContent = String(err);
+		}
+	};
+	let load = (text) => { area.value = text; area.focus(); };
+	dialog.bodyElement.append(el("div", { className: "xp_app" },
+		menuBar({
+			File: [
+				["New", () => openNotepad()],
+				["Open from computer…", () => upload((_, text) => discard() && load(text))],
+				["Save (Ctrl+S)", () => save()],
+				["Save as…", saveAs],
+				["Save to computer", () => download(name ?? "Untitled.txt", area.value)],
+			],
+			Edit: [["Select all", () => area.select()]],
+			Run: [["Run as JavaScript (F5)", run]],
+		}), area, status));
+	area.onkeydown = (e) => {
+		if (e.key === "F5") run();
+		else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") save();
+		else if (e.key === "Tab" && !e.shiftKey) area.setRangeText("\t", area.selectionStart, area.selectionEnd, "end");
+		else return;
+		e.preventDefault();
+	};
+	let close = dialog.closeElement.onclick;
+	dialog.closeElement.onclick = () => { if (discard()) close(); };
+	retitle();
+}
+
+const xpIcon = (name) => el("img", { src: `./img/desktop/icons/${name}.png`, alt: "", className: "xp_icon" });
+
+icon_stuff.onclick = () => {
+	let dialog = applet("stuff", { title: "My Stuff", class: "explorer", width: 660, height: 450, x: 100, y: 60 },
+		() => document.removeEventListener("vfs", render));
+	if (!dialog) return;
+	let selected = null;
+	let list = el("div", { className: "xp_files" });
+	let status = el("div", { className: "xp_status" });
+	let search = el("input", { type: "search", placeholder: "Search My Stuff", hidden: true, oninput: () => render() });
+	let pick = (action) => () => selected ? action(selected) : alert("Select a file first.");
+	let open = pick(openNotepad);
+	let save = pick((name) => download(name, readFile(name)));
+	let remove = pick((name) => Object.hasOwn(SYSTEM_FILES, name) ? alert(`${name} is a system file and can't be deleted.`) : deleteFile(name));
+	let link = (icon, label, onclick) => el("button", { type: "button", onclick }, xpIcon(icon), label);
+	let group = (title, ...links) => el("details", { open: true }, el("summary", { textContent: title }), el("div", {}, ...links));
+	let joined = (action) => () => bonzis.has(me) ? action() : alert("Join a room first.");
+	let side = el("aside", {},
+		group("File tasks",
+			link("TXT", "New text file", () => openNotepad()),
+			link("Move to folder", "Add from computer", importFile),
+			link("Open", "Open", open),
+			link("Save", "Save to computer", save),
+			link("IE Stop", "Delete", remove)),
+		group("BonziWORLD",
+			link("User Accounts", "Edit my Bonzi", joined(() => bonziEditorPopup())),
+			link("Theme", "Edit CSS", () => openNotepad("custom.css")),
+			link("Java Script", "Edit startup JS", () => openNotepad("startup.js")),
+			link("System Properties", "Settings", () => openSettings()),
+			link("debug", "Debug settings", () => icon_debug.click()),
+			link("message_log", "Message log", () => icon_log.click()),
+			link("Performance", "Make a poll", () => poll_button.click()),
+			link("Lock", "Vault", joined(() => vaultPopup()))));
+	let tool = (icon, label, onclick, disabled = false) => el("button", { type: "button", onclick, disabled }, xpIcon(icon), label);
+	let toggleSide = () => { side.hidden = !side.hidden; };
+	let toggleView = () => list.classList.toggle("tiles");
+	let toggleSearch = () => { search.hidden = !search.hidden; search.value = ""; render(); search.focus(); };
+
+	function render() {
+		let names = fileNames().filter((name) => name.toLowerCase().includes(search.value.toLowerCase()));
+		if (!names.includes(selected)) selected = null;
+		list.textContent = "";
+		for (let name of names) {
+			let item = el("button", { type: "button", className: "xp_file" },
+				xpIcon(name.endsWith(".js") ? "Java Script" : name.endsWith(".css") ? "Theme" : "TXT"),
+				el("span", { textContent: name }));
+			item.classList.toggle("selected", name === selected);
+			item.onclick = (e) => {
+				selected = name;
+				for (let other of list.children) other.classList.toggle("selected", other === item);
+				if (e.pointerType !== "mouse") openNotepad(name);
+			};
+			item.ondblclick = () => openNotepad(name);
+			item.onkeydown = (e) => { if (e.key === "Delete") { selected = name; remove(); } };
+			list.append(item);
+		}
+		status.textContent = `${names.length} object(s), ${(usedBytes() / 1024).toFixed(1)} KB of 3,500 KB used`;
+	}
+
+	dialog.bodyElement.append(el("div", { className: "xp_app" },
+		el("div", { className: "xp_top" },
+			menuBar({
+				File: [["New text file", () => openNotepad()], ["Add from computer…", importFile], ["Open", open], ["Delete", remove]],
+				View: [["Tiles / list", toggleView], ["Task pane", toggleSide], ["Refresh", render]],
+				Help: [["About", () => alert("My Stuff keeps files in this browser.\nAdd ?safe to the address to skip custom CSS and startup JS.")]],
+			}),
+			el("img", { src: "./img/desktop/bonzi_portrait.png", alt: "" })),
+		el("div", { className: "xp_toolbar" },
+			tool("Setup back", "Back", null, true), tool("Up", "Up", null, true), tool("Search", "Search", toggleSearch), tool("Folder Closed", "Folders", toggleSide), tool("Icon View", "Views", toggleView), search),
+		el("div", { className: "xp_address" }, el("span", { textContent: "Address" }), el("div", {}, xpIcon("my_stuff"), "C:\\My Stuff"), tool("Go", "Go", render)),
+		el("div", { className: "xp_main" }, side, list), status));
+	list.classList.add("tiles");
+	document.addEventListener("vfs", render);
+	render();
+};
+
+if (safeMode) applyCustomCSS("");
+else {
+	try {
+		(0, eval)(localStorage.startupJS || "");
+	} catch (err) {
+		console.error("startup.js failed:", err);
+	}
+}
