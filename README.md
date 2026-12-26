@@ -1,11 +1,12 @@
 # BonziWORLD Core Build 9003
+Build number is 9000 (BonziWORLD version 9) plus the variant of BonziWORLD-2 server.
 
 ## Run
     cd server
     npm install
     GOD_PASSWORDS='long-admin-password' KING_PASSWORDS='long-mod-password' npm start
-Then open http://localhost:3000. The server also serves ../client.
-
+Then open http://localhost:3000. The server also serves ../client. ENV variable passes command only works on Macos and Linux.
+Windows alternative: `set "GOD_PASSWORDS=godpass"` `set "KING_PASSWORDS=kingpass"`
 PowerShell: `$env:GOD_PASSWORDS='...'; npm start`
 
 ## Settings (environment variables)
