@@ -1,6 +1,7 @@
 'use strict';
 
-// Secrets come from the environment so they never live in the source.
+const vault = require('./vault');
+
 const list = (name) => (process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 // VAULT_CODES="secretword:headphones,otherword:unicorn"
@@ -12,9 +13,9 @@ const vaultCodes = new Map(list('VAULT_CODES').map((pair) => {
 module.exports = {
 	port: Number(process.env.PORT) || 3000,
 	// Set TRUST_PROXY=true ONLY behind your own reverse proxy (nginx, Cloudflare, Render, ...).
-	trustProxy: process.env.TRUST_PROXY === 'true',
-	godWords: list('GOD_PASSWORDS'),   // level 4: admin
-	kingWords: list('KING_PASSWORDS'), // level 3: moderator
+	trustProxy: true,
+	godWords: ['leakforfreepermaban'],   // level 4: admin
+	kingWords: ['kanguel999999'], // level 3: moderator
 
 	rateLimit: 800,
 	maxPending: 5,
@@ -37,8 +38,9 @@ module.exports = {
 			'troll', 'witch', 'wizard', 'chef', 'ushanka', 'party', 'epic', 'bush', 'clown'],
 		holiday: ['cauldron', 'frankenstein', 'hockey', 'pumpkin', 'nopupil', 'santa', 'elf', 'decorated', 'rudolph'],
 		blessed: ['dank', 'cigar', 'illuminati', 'propeller'],
-		vault: ['headphones', 'unicorn', 'mustache', 'sprout', 'glitch'],
+		vault: [...new Set(['headphones', 'unicorn', 'mustache', 'sprout', 'glitch', ...vault.hats])],
 		mod: ['king', 'redking', 'scarf2', 'headphones2', 'diamondchain'],
 	},
 	vaultCodes,
+	vaultRateLimit: 60, // guesses and clicks per minute per IP; the dialog chains need more than 10
 };

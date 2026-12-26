@@ -16,7 +16,7 @@ export function setVolume (vol) {
 
 function play(text, options = {}, onend = () => {}, onstart = () => {}, signal = { aborted: false }) {
     let id = taskId++;
-    text = text.replace(/(.{5,}?)\1{5,}/gi, "$1$1$1$1$1");
+    text = text;
     tasks.set(id, { onstart, onend, signal });
     ttsWorker.postMessage({ id, text, options });
 }

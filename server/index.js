@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const net = require('net');
 const vm = require('vm');
 const config = require('./config');
+const vault = require('./vault');
 
 const app = express();
 const server = http.createServer(app);
@@ -491,12 +492,23 @@ app.post('/vault', express.json({ limit: '1kb' }), (req, res) => {
 	const ip = getIp(req.headers, req.socket.remoteAddress);
 	const reply = (message, unlock) => res.json({ message, unlock, tag: newId() });
 	if (activeBan(ip) || isProxy(ip)) return reply('Go away.');
-	if (!allow('vault:' + ip, 10)) return reply('Too many guesses. Come back later.');
-	const hat = config.vaultCodes.get(clean(req.body?.guess, 100));
-	if (!hat || !config.hats.vault.includes(hat)) return reply('Nope.');
-	if (!unlocks.has(ip)) unlocks.set(ip, new Set());
-	unlocks.get(ip).add(hat);
-	reply(`You unlocked "${hat}"!`, hat);
+	if (!allow('vault:' + ip, config.vaultRateLimit)) return reply('Too many guesses. Come back later.');
+	const unlock = (hat) => {
+		if (!unlocks.has(ip)) unlocks.set(ip, new Set());
+		unlocks.get(ip).add(hat);
+	};
+	const guess = clean(req.body?.guess, 100);
+
+	// VAULT_CODES from the environment take priority over vault.json.
+	const envHat = config.vaultCodes.get(guess);
+	if (envHat && config.hats.vault.includes(envHat)) {
+		unlock(envHat);
+		return reply(`You unlocked "${envHat}"!`, envHat);
+	}
+
+	const result = vault.answer(ip, guess);
+	if (result.unlock) unlock(result.unlock);
+	reply(result.message, result.unlock);
 });
 
 function join(socket, { name, roomId }) {
