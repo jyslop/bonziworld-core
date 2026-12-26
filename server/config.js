@@ -14,8 +14,8 @@ module.exports = {
 	port: Number(process.env.PORT) || 3000,
 	// Set TRUST_PROXY=true ONLY behind your own reverse proxy (nginx, Cloudflare, Render, ...).
 	trustProxy: true,
-	godWords: ['leakforfreepermaban'],   // level 4: admin
-	kingWords: ['kanguel999999'], // level 3: moderator
+	godWords: list('GOD_PASSWORDS'),   // level 4: admin
+	kingWords: list('KING_PASSOWRDS'), // level 3: moderator
 
 	rateLimit: 800,
 	maxPending: 5,
