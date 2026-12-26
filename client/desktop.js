@@ -67,19 +67,9 @@ icon_log.onclick = () => {
 
 /* ---- My Stuff ---- */
 icon_stuff.onclick = () => {
-	let dialog = applet("stuff", { title: "My Stuff", width: 360, height: 270, x: 120, y: 90 });
-	if (!dialog) return;
-	let grid = el("div", { className: "folder_grid" });
-	let item = (glyph, label, onclick) => grid.append(el("button", { type: "button", onclick }, el("b", { textContent: glyph }), label));
-	item("\u{1F412}", "Bonzi Editor", () => bonzis.get(me) && bonziEditorPopup());
-	item("\u2699\uFE0F", "Settings", () => openSettings());
-	item("\u{1F5BC}\uFE0F", "Upload an Image", () => uploadPopup());
-	item("\u{1F4CA}", "Poll Creator", () => pollCreatorPopup());
-	item("\u{1F512}", "The Vault", () => vaultPopup());
-	for (let [glyph, label, href] of [["\u{1F4C4}", "README", "readme.html"], ["\u{1F4DD}", "Changelog", "changelog.html"]]) {
-		grid.append(el("a", { href, target: "_blank" }, el("b", { textContent: glyph }), label));
-	}
-	dialog.bodyElement.append(grid);
+	new Dialog({title:'My Stuff',width:400,height:300,x:100,y:100,html:`
+	
+	`});
 };
 
 /* ---- Debug ---- */
