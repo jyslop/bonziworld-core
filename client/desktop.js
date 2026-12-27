@@ -33,6 +33,9 @@ function tick() {
 }
 tick();
 
+const showError = (text) => Dialog.alert({ title: "Error", text });
+const showAlert = (text) => Dialog.alert({ title: "Alert", text });
+
 const openApplets = {};
 function applet(key, opt, onclose = () => {}) {
 	if (openApplets[key]) {
@@ -240,12 +243,12 @@ const announceChange = () => document.dispatchEvent(new Event("vfs"));
 
 function writeFile(name, text) {
 	let extra = fileNames().includes(name) ? sizeOf(text) - sizeOf(readFile(name)) : sizeOf(name) + sizeOf(text);
-	if (extra > 0 && usedBytes() + extra > FS_CAP) return alert("My Stuff is full (3,500 KB). Delete a file or save to your computer."), false;
+	if (extra > 0 && usedBytes() + extra > FS_CAP) return showError("My Stuff is full (3,500 KB). Delete a file or save to your computer."), false;
 	try {
 		if (Object.hasOwn(SYSTEM_FILES, name)) localStorage[SYSTEM_FILES[name]] = text;
 		else localStorage.myStuff = JSON.stringify([...userFiles().set(name, text)]);
 	} catch {
-		return alert("Your browser's storage is full."), false;
+		return showError("Your browser's storage is full."), false;
 	}
 	if (name === "custom.css") applyCustomCSS(text);
 	announceChange();
@@ -263,7 +266,7 @@ function deleteFile(name) {
 function askName(suggestion) {
 	let name = prompt("File name:", suggestion)?.trim();
 	if (!name) return null;
-	if (BAD_NAME.test(name) || name.length > 80) return alert("Use up to 80 characters, without \\ / : * ? \" < > |"), null;
+	if (BAD_NAME.test(name) || name.length > 80) return showError("Use up to 80 characters, without \\ / : * ? \" < > |"), null;
 	if (fileNames().includes(name) && !confirm(`Replace ${name}?`)) return null;
 	return name;
 }
@@ -278,7 +281,7 @@ function upload(done) {
 	let input = el("input", { type: "file" });
 	input.onchange = async () => {
 		let file = input.files[0];
-		if (file.size > FS_CAP) return alert("That file is larger than 3,500 KB.");
+		if (file.size > FS_CAP) return showError("That file is larger than 3,500 KB.");
 		done(file.name, await file.text());
 	};
 	input.click();
@@ -367,13 +370,13 @@ icon_stuff.onclick = () => {
 	let list = el("div", { className: "xp_files" });
 	let status = el("div", { className: "xp_status" });
 	let search = el("input", { type: "search", placeholder: "Search My Stuff", hidden: true, oninput: () => render() });
-	let pick = (action) => () => selected ? action(selected) : alert("Select a file first.");
+	let pick = (action) => () => selected ? action(selected) : showAlert("Select a file first.");
 	let open = pick(openNotepad);
 	let save = pick((name) => download(name, readFile(name)));
-	let remove = pick((name) => Object.hasOwn(SYSTEM_FILES, name) ? alert(`${name} is a system file and can't be deleted.`) : deleteFile(name));
+	let remove = pick((name) => Object.hasOwn(SYSTEM_FILES, name) ? showError(`${name} is a system file and can't be deleted.`) : deleteFile(name));
 	let link = (icon, label, onclick) => el("button", { type: "button", onclick }, xpIcon(icon), label);
 	let group = (title, ...links) => el("details", { open: true }, el("summary", { textContent: title }), el("div", {}, ...links));
-	let joined = (action) => () => bonzis.has(me) ? action() : alert("Join a room first.");
+	let joined = (action) => () => bonzis.has(me) ? action() : showAlert("Join a room first.");
 	let side = el("aside", {},
 		group("File tasks",
 			link("TXT", "New text file", () => openNotepad()),
@@ -421,7 +424,7 @@ icon_stuff.onclick = () => {
 			menuBar({
 				File: [["New text file", () => openNotepad()], ["Add from computer…", importFile], ["Open", open], ["Delete", remove]],
 				View: [["Tiles / list", toggleView], ["Task pane", toggleSide], ["Refresh", render]],
-				Help: [["About", () => alert("My Stuff keeps files in this browser.\nAdd ?safe to the address to skip custom CSS and startup JS.")]],
+				Help: [["About", () => showAlert("My Stuff keeps files in this browser.\nAdd ?safe to the address to skip custom CSS and startup JS.")]],
 			}),
 			el("img", { src: "./img/desktop/bonzi_portrait.png", alt: "" })),
 		el("div", { className: "xp_toolbar" },

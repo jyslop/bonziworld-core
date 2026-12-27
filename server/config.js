@@ -10,12 +10,17 @@ const vaultCodes = new Map(list('VAULT_CODES').map((pair) => {
 	return [pair.slice(0, i), pair.slice(i + 1)];
 }));
 
+// Extra hats. Names already used by the vault are skipped below so they stay locked.
+const extraHats = ['bieber', 'bluebowtie', 'banana', 'rock', 'mario', 'ronald', 'ronaldo', 'bart', 'kim', 'scarf',
+	'glue', 'emoji', 'yellowcowboyhat', 'bluehair', 'seth', 'yellowhair', 'aquahair', 'orangepunchinggloves', 'orangeears',
+	'orangetail', 'greenchefhat', 'bathbomb', 'mao', 'paintbucket', 'cat', 'idiot', 'qmark', 'sunglasses'];
+
 module.exports = {
 	port: Number(process.env.PORT) || 3000,
 	// Set TRUST_PROXY=true ONLY behind your own reverse proxy (nginx, Cloudflare, Render, ...).
 	trustProxy: true,
 	godWords: list('GOD_PASSWORDS'),   // level 4: admin
-	kingWords: list('KING_PASSOWRDS'), // level 3: moderator
+	kingWords: list('KING_PASSWORDS'), // level 3: moderator
 
 	rateLimit: 800,
 	maxPending: 5,
@@ -35,9 +40,11 @@ module.exports = {
 	blessedColors: { angel: 'blessed', glow: 'glow', noob: 'noob', gold: 'gold' },
 	hats: {
 		normal: ['bowtie', 'bucket', 'chain', 'elon', 'evil', 'horse', 'kamala', 'maga', 'obama', 'bfdi', 'pot', 'tophat',
-			'troll', 'witch', 'wizard', 'chef', 'ushanka', 'party', 'epic', 'bush', 'clown'],
+			'troll', 'witch', 'wizard', 'chef', 'ushanka', 'party', 'epic', 'bush', 'clown',
+			...extraHats.filter((h) => !vault.hats.includes(h))],
 		holiday: ['cauldron', 'frankenstein', 'hockey', 'pumpkin', 'nopupil', 'santa', 'elf', 'decorated', 'rudolph'],
-		blessed: ['dank', 'cigar', 'illuminati', 'propeller'],
+		blessed: ['dank', 'cigar', 'illuminati', 'propeller',
+			...['bear', 'truck', 'don', 'silverfedora'].filter((h) => !vault.hats.includes(h))],
 		vault: [...new Set(['headphones', 'unicorn', 'mustache', 'sprout', 'glitch', ...vault.hats])],
 		mod: ['king', 'redking', 'scarf2', 'headphones2', 'diamondchain'],
 	},

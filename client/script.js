@@ -299,6 +299,27 @@ function time() {
 	return `${hourString}:${minuteString} ${ampm}`;
 }
 
+// Video ID if the whole message is a single YouTube link, otherwise null.
+function youtubeLinkId(text) {
+	let match = text.trim().match(/^(?:https?:\/\/)?(?:(?:www\.|m\.|music\.)?youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#\/]\S*)?$/i);
+	return match ? match[1] : null;
+}
+
+// "credentialless" is needed because the server sends Cross-Origin-Embedder-Policy.
+function youtubeFrame(videoId, query = "") {
+	return `<iframe credentialless width="200" height="200" src="https://www.youtube.com/embed/${videoId}${query}" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+}
+
+function setByoutube(videoId) {
+	document.getElementById("byoutube_frame")?.remove();
+	if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || "") || localStorage.hideImages === "true") return;
+	content.insertAdjacentHTML("afterbegin", youtubeFrame(videoId, "?autoplay=1"));
+	let frame = content.firstElementChild;
+	frame.id = "byoutube_frame";
+	// Behind the Bonzis, and clicks pass through so dragging keeps working.
+	frame.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;border:0;z-index:0;pointer-events:none;";
+}
+
 function bonzilog(id, name, html, color, text, single, msgid) {
 	let icon = "";
 	let scrolled = chat_log_content.scrollHeight - chat_log_content.clientHeight - chat_log_content.scrollTop <= 20;
@@ -748,6 +769,13 @@ class Bonzi {
 				if (this.eventFrame > 15 * 10) this.clearDialog();
 				if (this.bubble.hidden && this.#mediaReady) nextEvent();
 				break;
+			case "youtube":
+				if (this.eventFrame === 0) {
+					this.#showYoutube(event.videoId, event.msgid);
+					this.eventFrame = 1;
+				}
+				if (this.bubble.hidden) nextEvent();
+				break;
 			case "poll":
 				if (this.eventFrame === 0) {
 					this.#showPoll(event.id, event.text, event.options);
@@ -964,6 +992,23 @@ class Bonzi {
 		this.bubbleCont.innerHTML = html;
 		this.bubble.hidden = false;
 		bonzilog(this.id, this.userPublic.name, html, this.color, `(VIDEO)`, false, msgid);
+	}
+
+	youtube(videoId, msgid) {
+		this.runEvent([{ type: "youtube", videoId, msgid }]);
+	}
+
+	#showYoutube(videoId, msgid) {
+		if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return;
+		this.stopSpeaking();
+		let link = `https://youtu.be/${videoId}`;
+		let html = youtubeFrame(videoId);
+		if (localStorage.hideImages === "true") {
+			html = `This video is hidden. <button data-html="${sanitize(html)}" onclick="this.parentElement.innerHTML = this.getAttribute('data-html')">Show</button>`;
+		}
+		this.bubbleCont.innerHTML = html;
+		this.bubble.hidden = false;
+		bonzilog(this.id, this.userPublic.name, `${html}<br><a target="_blank" href="${link}">${link}</a>`, this.color, link, false, msgid);
 	}
 
 	exit() {
@@ -1319,8 +1364,11 @@ socket.on("kick2", (data) => {
 socket.on("loginFail", (data) => {
 	login_card.hidden = false;
 	login_load.hidden = true;
-	login_error.hidden = false;
-	login_error.textContent = `Error: ${data.reason}`;
+	login_error.hidden = true;
+	let dialog = Dialog.alert({ title: "Error", text: data.reason });
+	// Attach to <body> so the login screen can't cover it.
+	document.body.appendChild(dialog.element);
+	dialog.element.querySelector(".ok").focus();
 });
 
 socket.on("disconnect", () => {
@@ -1420,8 +1468,16 @@ socket.on("update", (data) => {
 	bonzisCheck();
 });
 
+socket.on("youtube", (data) => {
+	bonzis.get(data.guid)?.youtube(data.videoId, data.msgid);
+});
+
+socket.on("byoutube", (data) => setByoutube(data.videoId));
+
 socket.on("talk", (data) => {
 	let bonzi = bonzis.get(data.guid);
+	let videoId = !data.quote && youtubeLinkId(data.text);
+	if (videoId) return bonzi.youtube(videoId, data.msgid);
 	bonzi.runEvent([{
 		type: "text",
 		text: data.text,
@@ -1751,8 +1807,8 @@ class Dialog {
 			resizable: false,
 			html: `
 				<div style="display: flex; flex-direction: row; gap: 10px;">
-					<img src="/img/desktop/error.png" style="padding-left: 10px;" width="32" height="32">
-					<div class="alert_text">${opt.html}</div>
+					<img src="./img/desktop/icons/Information.png" style="padding-left: 10px;" width="32" height="32">
+					<div class="alert_text"${opt.text != null ? ' style="white-space: pre-line;"' : ""}>${opt.html}</div>
 				</div>
 				<div class="alert_button_row">
 					<button class="xp-button ok">OK</button>
@@ -2170,6 +2226,7 @@ function importWindow() {
 			settingsDialog.move(lastX, lastY);
 		} catch (err) {
 			Dialog.alert({ 
+				title: "Error",
 				html: markup(err.message)
 			});
 		}
@@ -2241,6 +2298,9 @@ start_button.onclick = () => {
 	start_menu.hidden = !start_menu.hidden;
 };
 
+// Keep in step with extraHats in the server's config.js.
+const EXTRA_HATS = ["bieber", "bluebowtie", "banana", "rock", "mario", "ronald", "ronaldo", "bart", "kim", "scarf", "glue", "emoji", "yellowcowboyhat", "bluehair", "seth", "yellowhair", "aquahair", "orangepunchinggloves", "orangeears", "orangetail", "greenchefhat", "bathbomb", "mao", "paintbucket", "cat", "idiot", "qmark", "sunglasses"];
+
 function bonziEditorPopup() {
 	let dialog = new Dialog({
 		title: "Bonzi Editor",
@@ -2283,7 +2343,8 @@ function bonziEditorPopup() {
 		}
 	}
 	itemElements(".color-grid", BonziData.colors.normal, "img/pfp", (hat) => cmd(`color ${hat}`));
-	itemElements(".hat-grid", BonziData.hats.normal, "img/haticon", (hat) => cmd(`hat ${hat}`));
+	let normalHats = [...new Set([...BonziData.hats.normal, ...EXTRA_HATS])].filter(hat => !BonziData.hats.vault.includes(hat));
+	itemElements(".hat-grid", normalHats, "img/haticon", (hat) => cmd(`hat ${hat}`));
 	itemElements(".unlockable-grid", BonziData.hats.vault, "img/haticon", (hat) => cmd(`hat ${hat}`), {
 		isLocked: (hat) => !unlocks.includes(hat),
 		tooltip: (hat) => `${hat}\nUnlocked in the vault`,

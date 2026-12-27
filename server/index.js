@@ -113,7 +113,7 @@ const publicUser = (u) => ({
 });
 const toRoom = (u, event, data) => io.to('r:' + u.roomId).emit(event, data);
 const update = (u) => toRoom(u, 'update', { guid: u.id, userPublic: publicUser(u) });
-const notice = (u, text, title = 'BonziWORLD') => u.socket.emit('alert', { title, text });
+const notice = (u, text, title = 'Alert') => u.socket.emit('alert', { title, text });
 
 function removeUser(u) {
 	if (!users.delete(u.id)) return;
@@ -228,6 +228,20 @@ function createPoll(u, rawTitle, rawOptions) {
 	});
 }
 
+// Returns the 11 character video ID from a YouTube link or a bare ID, otherwise null.
+function youtubeId(raw) {
+	const valid = (id) => (/^[A-Za-z0-9_-]{11}$/.test(id || '') ? id : null);
+	if (valid(raw)) return raw;
+	let url;
+	try { url = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch { return null; }
+	const host = url.hostname.replace(/^(www|m|music)\./, '');
+	const [first, second] = url.pathname.split('/').filter(Boolean);
+	if (host === 'youtu.be') return valid(first);
+	if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
+	if (first === 'watch') return valid(url.searchParams.get('v'));
+	return ['shorts', 'live', 'embed'].includes(first) ? valid(second) : null;
+}
+
 const commands = new Map();
 const command = (name, level, fn) => commands.set(name, { level, fn });
 
@@ -235,7 +249,7 @@ function targetOf(u, id) {
 	const target = users.get(id);
 	if (!target) return null;
 	if (target !== u && target.level >= u.level) {
-		notice(u, 'You cannot moderate someone of equal or higher rank.');
+		notice(u, 'You cannot moderate someone of equal or higher rank.', 'Error');
 		return null;
 	}
 	return target;
@@ -267,18 +281,26 @@ command('hat', 1, (u, args) => {
 		return update(u);
 	}
 	if (wanted.length === 0) wanted.push(normal[crypto.randomInt(normal.length)]);
-	const max = u.level >= 2 ? 3 : 1;
-	let hats = [...u.hats];
-	for (const hat of wanted.slice(0, max)) {
-		const permitted = normal.includes(hat) || holiday.includes(hat)
+	// Moderators and admins: 10. Blessed: 3. Everyone else: 1.
+	const max = u.level >= 3 ? 10 : u.level >= 2 ? 3 : 1;
+	const permitted = (hat) => {
+		const ok = normal.includes(hat) || holiday.includes(hat)
 			|| (blessed.includes(hat) && u.level >= 2)
 			|| (mod.includes(hat) && u.level >= 3)
 			|| (vault.includes(hat) && (u.level >= 3 || unlocks.get(u.ip)?.has(hat)));
-		if (!permitted) {
-			if ([...blessed, ...vault, ...mod].includes(hat)) notice(u, `The "${hat}" hat is locked.`);
-			continue;
-		}
-		hats = hats.includes(hat) ? hats.filter((h) => h !== hat) : [...hats, hat].slice(-max);
+		if (!ok && [...blessed, ...vault, ...mod].includes(hat)) notice(u, `The \"${hat}\" hat is locked.`, 'Error');
+		return ok;
+	};
+	let hats;
+	if (wanted.length === 1) {
+		// One hat toggles: take it off if worn, otherwise put it on top.
+		const [hat] = wanted;
+		if (!permitted(hat)) return;
+		hats = u.hats.includes(hat) ? u.hats.filter((h) => h !== hat) : [...u.hats, hat].slice(-max);
+	} else {
+		// Old format, /hat bottom middle top: replaces the stack in the order typed.
+		hats = [...new Set(wanted)].filter(permitted).slice(0, max);
+		if (!hats.length) return;
 	}
 	u.hats = hats;
 	update(u);
@@ -326,12 +348,30 @@ command('advpoll', 1, (u, args) => {
 for (const name of ['img', 'image', 'video']) {
 	command(name, 1, (u, args) => {
 		const media = parseMedia(args);
-		if (!media) return notice(u, 'Only https links to catbox, ibb or wikimedia image/video files are allowed.');
+		if (!media) return notice(u, 'Only https links to catbox, ibb or wikimedia image/video files are allowed.', 'Error');
 		speak(u, media.url, () => {
 			toRoom(u, media.type, { guid: u.id, url: media.url, msgid: remember(u, media.url) });
 		});
 	});
 }
+
+command('youtube', 1, (u, args) => {
+	const videoId = youtubeId(args);
+	if (!videoId) return notice(u, 'Incomplete or invalid YouTube link or video ID.', 'Error');
+	const link = 'https://youtu.be/' + videoId;
+	speak(u, link, () => toRoom(u, 'youtube', { guid: u.id, videoId, msgid: remember(u, link) }));
+});
+
+// Room-wide background video, moderators and admins only. "/byoutube none" turns it off.
+command('byoutube', 3, (u, args) => {
+	const off = args.toLowerCase() === 'none';
+	const videoId = off ? null : youtubeId(args);
+	if (!off && !videoId) return notice(u, 'Use /byoutube with a YouTube link, a video ID, or "none".', 'Error');
+	speak(u, args, () => {
+		rooms.get(u.roomId).byoutube = videoId;
+		toRoom(u, 'byoutube', { videoId });
+	});
+});
 
 function elevate(u, args) {
 	if (!allow('pw:' + u.ip, 5)) return;
@@ -414,7 +454,7 @@ command('ban', 4, (u, args) => {
 
 command('info', 4, (u, args) => {
 	const t = users.get(args);
-	if (t) notice(u, `Name: ${t.name}\nID: ${t.id}\nIP: ${t.ip}\nRoom: ${t.roomId}\nRank: ${t.level}`, 'User info');
+	if (t) notice(u, `Name: ${t.name}\nID: ${t.id}\nIP: ${t.ip}\nRoom: ${t.roomId}\nRank: ${t.level}`, 'Alert');
 });
 
 function deleteMessages(u, ids) {
@@ -442,7 +482,7 @@ command('announce', 3, (u, args) => {
 });
 
 const selfQueued = new Set(['img', 'image', 'video', 'joke', 'fact', 'backflip', 'triggered', 'linux', 'pawn',
-	'asshole', 'owo', 'rickroll', 'french', 'poll', 'advpoll']);
+	'asshole', 'owo', 'rickroll', 'french', 'poll', 'advpoll', 'youtube', 'byoutube']);
 
 function sendAdminData(u) {
 	for (const [id, f] of filters) if (f.expires <= Date.now()) filters.delete(id);
@@ -461,13 +501,13 @@ function regexBan(u, data) {
 	const matches = [];
 	try {
 		regex = new RegExp(pattern, 'i');
-		if (safeTest(regex, '')) return notice(u, 'That pattern matches empty text, so it would hit everyone.');
+		if (safeTest(regex, '')) return notice(u, 'That pattern matches empty text, so it would hit everyone.', 'Error');
 		for (const t of users.values()) {
 			if (t.level >= 3 || t.ip === u.ip) continue;
 			if ([t.name, ...t.recent].some((s) => safeTest(regex, s))) matches.push(t);
 		}
 	} catch {
-		return notice(u, 'Invalid or too expensive regular expression.');
+		return notice(u, 'Invalid or too expensive regular expression.', 'Error');
 	}
 	u.socket.emit('admin_preview', { names: matches.slice(0, 50).map((t) => t.name), total: matches.length });
 	if (apply !== true) return;
@@ -538,6 +578,7 @@ function join(socket, { name, roomId }) {
 	socket.emit('updateAll', {
 		usersPublic: Object.fromEntries([...room.members.values()].map((m) => [m.id, publicUser(m)])),
 	});
+	socket.emit('byoutube', { videoId: room.byoutube || null });
 	socket.to('r:' + roomId).emit('update', { guid: u.id, userPublic: publicUser(u) });
 }
 
